@@ -1,0 +1,26 @@
+#!/bin/sh
+# nsxiv key handler - debug version to see what keys are pressed
+
+SELECTION="/tmp/.wallpaper_selection"
+LOG="/tmp/nsxiv-debug.log"
+
+# Log what we receive
+echo "=== Key handler called ===" >> "$LOG"
+echo "Key argument: '$1'" >> "$LOG"
+echo "Timestamp: $(date)" >> "$LOG"
+
+while read -r file; do
+    echo "File from stdin: $file" >> "$LOG"
+
+    # Try multiple key names for space
+    case "$1" in
+        "space"|"Space"|"Return"|"Return")
+            echo "MATCH! Selecting: $file" >> "$LOG"
+            echo "$file" > "$SELECTION"
+            pkill -x nsxiv
+            exit 0
+            ;;
+    esac
+done
+
+echo "=== No match, exiting ===" >> "$LOG"

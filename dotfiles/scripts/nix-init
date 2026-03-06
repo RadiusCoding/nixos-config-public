@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+
+# nix-init: Automatically create a shell.nix from project README
+# This script uses Claude to analyze README files and generate appropriate shell.nix
+
+set -e
+
+# Check if we're in a git repository
+if [ ! -d ".git" ]; then
+    echo "Error: Not in a git repository. This script requires .git directory."
+    exit 1
+fi
+
+# Find README
+README_PATH=""
+if [ -f "README.md" ]; then
+    README_PATH="README.md"
+else
+    echo "README.md not found."
+    read -p "Enter path to README file: " README_PATH
+    if [ ! -f "$README_PATH" ]; then
+        echo "Error: File not found: $README_PATH"
+        exit 1
+    fi
+fi
+
+echo "Using README: $README_PATH"
+echo "Analyzing project requirements with Claude..."
+
+# Create prompt for Claude - returns ONLY package names
+PROMPT="Read the file $README_PATH and identify all required development dependencies (languages, tools, runtimes, etc).
+
+Search the web for the correct nixpkgs package names for each dependency. Be accurate - verify the exact package names that exist in nixpkgs.
+
+Common patterns:
+- Python: python310, python311, python312, python313
+- Node.js: nodejs (for latest), nodejs_20, nodejs_22
+- .NET: dotnet-sdk, dotnet-sdk_8, dotnet-sdk_9
+- Docker: docker, docker-compose
+- Terraform: terraform
+- Go: go
+- Rust: rustc, cargo (or just 'rustup')
+
+CRITICAL: Output ONLY the nixpkgs package names, one per line. DO NOT include any explanations, reasoning, numbered lists, or extra text. DO NOT say things like 'Based on my research' or 'The project requires'. Just output the bare package names like:
+nodejs_20
+jdk17
+docker
+
+Start your response with the first package name immediately. Nothing else."
+
+# Get package list from Claude
+PACKAGES=$(claude -p "$PROMPT" --dangerously-skip-permissions)
+
+# Create shell.nix
+cat > shell.nix << 'NIXEOF'
+{ pkgs ? import <nixpkgs> { config.allowUnfree = true; } }:
+
+pkgs.mkShell {
+  buildInputs = with pkgs; [
+NIXEOF
+
+# Add packages to shell.nix (filter out lines that aren't package names)
+echo "$PACKAGES" | while IFS= read -r pkg; do
+    # Only add lines that look like package names (alphanumeric, underscore, dash, dot)
+    if [[ "$pkg" =~ ^[a-zA-Z0-9_.-]+$ ]]; then
+        echo "    $pkg" >> shell.nix
+    fi
+done
+
+# Close shell.nix
+cat >> shell.nix << 'NIXEOF'
+  ];
+
+  shellHook = ''
+    echo "Development environment loaded"
+  '';
+}
+NIXEOF
+
+# Add shell.nix to local git exclude
+echo "shell.nix" >> .git/info/exclude
+
+echo ""
+echo "✓ Created shell.nix with packages:"
+echo "$PACKAGES"
+echo ""
+echo "✓ Added shell.nix to .git/info/exclude"
+echo ""
+echo "Next: Run 'nix-shell' to enter the development environment"
